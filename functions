@@ -28,11 +28,12 @@ class Molecule(VGroup):
         # Add bond_layer first - bonds render behind atoms
         self.add(self.bond_layer, self.atom_layer)
 
-    def add_atom(self, name, element, pos=ORIGIN, radius=None, label=None):
+    def add_atom(self, name, element, pos=ORIGIN, radius=None,color=None, label=None):
         style = self.ATOM_STYLES.get(
             element, {"radius": 0.25, "color": GREY, "label": rf"\text{{{element}}}"}
         )
         r = radius if radius is not None else style["radius"]
+        c = color if color is not None else style["color"]
 
         lbl_tex = label if label is not None else style["label"]
 
@@ -150,7 +151,7 @@ class Molecule(VGroup):
                     queue.append(n1)
         return visited
 
-    def snap_Bond(self,scene,name1,name2,pull_dist=0.12,recoil_dist=(0.22, 0.22),pull_time=0.39,recoil_time=0.35,fade_time=0.25,Sound_file="/Users/28ycai/Downloads/pop_clean.wav",gain=0,sound_offset=0.17,playSound=True,keep_bond=True,extra_side1=(),extra_side2=()):
+    def snap_bond(self,scene,name1,name2,pull_dist=0.12,recoil_dist=(0.22, 0.22),pull_time=0.39,recoil_time=0.35,fade_time=0.25,Sound_file="/Users/28ycai/Downloads/pop_clean.wav",gain=0,sound_offset=0.17,playSound=True,keep_bond=True,extra_side1=(),extra_side2=()):
         """
         Breaks the bond between name1 and name2, animates the 2 parts snapping
         """
@@ -235,7 +236,7 @@ class Molecule(VGroup):
         # Maximum half-spacing from midpoint 
         max_half_sep = max(0.0, (available_space * 0.5) - e_rad - min)
         desired_half_sep = available_space * distFrac * 0.5
-        half_sep = min(desired_half_sep, max_half_sep)
+        half_sep = desired_half_sep
 
         pos1 = midpoint - axis * half_sep
         pos2 = midpoint + axis * half_sep
