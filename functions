@@ -1,0 +1,1206 @@
+from manim import *
+import numpy as np
+from manim import scene
+
+
+class Molecule(VGroup):
+    ATOM_STYLES = {
+        "C": {"radius": 0.36, "color": DARK_GREY, "label": "C"},
+        "H": {"radius": 0.26, "color": WHITE, "label": "H"},
+        "Br": {"radius": 0.37, "color": MAROON_B, "label": "Br"},
+        "Cl": {"radius": 0.37, "color": RED_B, "label": "Cl"},
+        "S": {"radius": 0.35, "color": YELLOW_D, "label": "S"},
+        "O": {"radius": 0.35, "color": RED_D, "label": "O"},
+        "N": {"radius": 0.34, "color": BLUE_D, "label": "N"},
+        "Me": {"radius": 0.37, "color": TEAL_D, "label": r"\text{CH}_3"},
+        "e": {"radius": 0.18, "color": YELLOW, "label": r"\text{e}^{-}"},
+        "ve": {"radius": 0.11, "color": YELLOW, "label": r"\text{e}^{-}"}
+    }
+
+    def __init__(self, show_labels=True, **kwargs):
+        super().__init__(**kwargs)
+        self.show_labels = show_labels
+        self.atoms = {}
+        self.bonds = {}
+        self.coord_labels = {}
+        self.atom_layer = VGroup()
+        self.bond_layer = VGroup()
+        # Add bond_layer first - bonds render behind atoms
+        self.add(self.bond_layer, self.atom_layer)
+
+    def add_atom(self, name, element, pos=ORIGIN, radius=None, label=None):
+        style = self.ATOM_STYLES.get(
+            element, {"radius": 0.25, "color": GREY, "label": rf"\text{{{element}}}"}
+        )
+        r = radius if radius is not None else style["radius"]
+
+        lbl_tex = label if label is not None else style["label"]
+
+        circle = Circle(radius=r, color=c, fill_opacity=1.0, stroke_color=BLACK, stroke_width=2)
+
+        atom_group = VGroup(circle)
+
+        if self.show_labels and lbl_tex:
+            text_color = BLACK if c in [WHITE, YELLOW_D, YELLOW] else WHITE
+            txt = MathTex(lbl_tex, color=text_color)
+            txt.scale_to_fit_width(r * 1.45)
+            if txt.height > r * 1.2:
+                txt.scale_to_fit_height(r * 1.2)
+            atom_group.add(txt)
+
+        atom_group.move_to(np.array(pos, dtype=float))
+        self.atoms[name] = atom_group
+        self.atom_layer.add(atom_group)
+        return atom_group
+
+    def add_bond(self, name1, name2, order=1, color=GREY_B, max_length=None):
+
+        bond_config = {"max_length": max_length}
+
+        def build_bond():
+            a1 = self.atoms[name1]
+            a2 = self.atoms[name2]
+            p1, p2 = a1.get_center(), a2.get_center()
+            vec = p2 - p1
+            length = np.linalg.norm(vec)
+            r1 = a1[0].width / 2
+            r2 = a2[0].width / 2
+            visible_length = length - r1 - r2
+            if visible_length <= 1e-5:
+                return VGroup()
+
+            unit_vec = vec / length
+
+            # Shift start and end points to edge
+            newp1 = p1 + unit_vec * r1
+            newp2 = p2 - unit_vec * r2
+
+            cap = bond_config["max_length"]
+            if cap is not None and visible_length > cap:
+                newp2 = newp1 + unit_vec * cap
+
+            perp = np.array([-unit_vec[1], unit_vec[0], 0]) / length * 0.06
+
+            if order == 1:
+                return Line(newp1, newp2, color=color, stroke_width=7)
+            elif order == 2:
+                return VGroup(
+                    Line(newp1 + perp, newp2 + perp, color=color, stroke_width=4),
+                    Line(newp1 - perp, newp2 - perp, color=color, stroke_width=4),
+                )
+            elif order == 3:
+                return VGroup(
+                    Line(newp1, newp2, color=color, stroke_width=3.5),
+                    Line(newp1 + perp * 1.4, newp2 + perp * 1.4, color=color, stroke_width=3.5),
+                    Line(newp1 - perp * 1.4, newp2 - perp * 1.4, color=color, stroke_width=3.5),
+                )
+
+        bond_mob = always_redraw(build_bond)
+        key = tuple(sorted((name1, name2)))
+        self.bonds[key] = (bond_mob, bond_config, name1, name2)
+        self.bond_layer.add(bond_mob)
+        return bond_mob
+
+    def remove_bond(self, name1, name2):
+        key = tuple(sorted((name1, name2)))
+        if key in self.bonds:
+            bond_mob, bond_config, n1, n2 = self.bonds.pop(key)
+            a =self.atoms[n1]
+            a2=self.atoms[n2]
+            center_dist = np.linalg.norm(a2.get_center() - a.get_center())
+            visible_length = max(0.0, center_dist - a[0].radius - a2[0].radius)
+            bond_config["max_length"] = visible_length
+            self.bond_layer.remove(bond_mob)
+            return bond_mob
+
+    def replace_atom(self, name, new_element, radius=None, color=None, label=None):
+        old_atom = self.atoms[name]
+        pos = old_atom.get_center()
+        self.atom_layer.remove(old_atom)
+        new_atom = self.add_atom(name,new_element,pos=pos, radius=radius, color=color, label=label)
+
+        if name in self.coord_labels:
+            self.remove(self.coord_labels[name])
+            self.attach_coord(name, new_atom)
+
+        return new_atom
+
+    def attach_coord(self, name, atom_group):
+        coord_lbl = always_redraw(
+            lambda a=atom_group: Text(
+                f"({a.get_center()[0]:.1f}, {a.get_center()[1]:.1f})",
+                font_size=14,
+                color=YELLOW_B,
+            ).next_to(a, DOWN, buff=0.08)
+        )
+        self.coord_labels[name] = coord_lbl
+        self.add(coord_lbl)
+
+    def getConnectedComponent(self, start_name):
+        visited = {start_name}
+        queue = [start_name]
+        while queue:
+            curr = queue.pop(0)
+            for n1, n2 in self.bonds:
+                if n1 == curr and n2 not in visited:
+                    visited.add(n2)
+                    queue.append(n2)
+                elif n2 == curr and n1 not in visited:
+                    visited.add(n1)
+                    queue.append(n1)
+        return visited
+
+    def snap_Bond(self,scene,name1,name2,pull_dist=0.12,recoil_dist=(0.22, 0.22),pull_time=0.39,recoil_time=0.35,fade_time=0.25,Sound_file="/Users/28ycai/Downloads/pop_clean.wav",gain=0,sound_offset=0.17,playSound=True,keep_bond=True,extra_side1=(),extra_side2=()):
+        """
+        Breaks the bond between name1 and name2, animates the 2 parts snapping
+        """
+        if Sound_file and playSound:
+            scene.add_sound(Sound_file, gain=gain, time_offset=sound_offset)
+
+        a1= self.atoms[name1]
+        a2= self.atoms[name2]
+        vec = a2.get_center() - a1.get_center()
+        dist = np.linalg.norm(vec)
+        axis = vec / dist if dist > 1e-5 else RIGHT
+
+        #Lock the bond 
+        broken_bond = self.remove_bond(name1, name2)
+        if broken_bond is not None:
+            broken_bond.clear_updaters()
+            scene.add(broken_bond)
+
+        #Partition remaining atoms 
+        side1_names = self.getConnectedComponent(name1) | set(extra_side1)
+        side2_names = self.getConnectedComponent(name2) | set(extra_side2)
+
+        # Prevent Cyclic molecules
+        if side1_names == side2_names:
+            side1_names = {name1} | set(extra_side1)
+            side2_names = {name2} | set(extra_side2)
+
+        frag1 = VGroup(*[self.atoms[n] for n in side1_names if n in self.atoms])
+        frag2 = VGroup(*[self.atoms[n] for n in side2_names if n in self.atoms])
+
+        # Initial stretch
+        scene.play(
+            frag1.animate.shift(-axis * pull_dist),
+            frag2.animate.shift(axis * pull_dist),
+            run_time=pull_time,
+            rate_func=rate_functions.ease_in_cubic,
+        )
+
+        # nonlinear snap recoil , remove bond
+        def snap_recoil(t):
+            return 1 - (1 - t) ** 4
+
+        d1, d2 = (
+            recoil_dist
+            if isinstance(recoil_dist, (tuple, list))
+            else (recoil_dist, recoil_dist)
+        )
+
+        anims = [
+            frag1.animate.shift(-axis * d1),
+            frag2.animate.shift(axis * d2),
+
+        ]
+        if broken_bond is not None and not keep_bond:
+            anims.append(FadeOut(broken_bond, run_time=fade_time))
+
+        scene.play(
+            *anims,
+            run_time=recoil_time,
+            rate_func=snap_recoil,
+        )
+        return broken_bond
+
+    def e_pair(self, scene, name1, name2, broken_bond=None, distFrac=0.35, min=0.14):
+        a1, a2 = self.atoms[name1], self.atoms[name2]
+        c1 = a1.get_center()
+        c2 = a2.get_center()
+        vec = c2 - c1
+        dist = np.linalg.norm(vec)
+        axis = vec / dist if dist > 1e-5 else RIGHT
+        perp = np.array([-axis[1], axis[0], 0])
+        rad1 = a1[0].radius
+        rad2 = a2[0].radius
+        e_rad = self.ATOM_STYLES["e"]["radius"]
+
+        # Edge-to-edge gap 
+        edge1 = c1 + axis * rad1
+        edge2 = c2 - axis * rad2
+        midpoint = (edge1 + edge2) / 2
+        available_space = max(0.0, dist - rad1 - rad2)
+
+        # Maximum half-spacing from midpoint 
+        max_half_sep = max(0.0, (available_space * 0.5) - e_rad - min)
+        desired_half_sep = available_space * distFrac * 0.5
+        half_sep = min(desired_half_sep, max_half_sep)
+
+        pos1 = midpoint - axis * half_sep
+        pos2 = midpoint + axis * half_sep
+        e1 = self.add_atom(f"{name1}_{name2}_e1", "e", pos=pos1)
+        e2 = self.add_atom(f"{name1}_{name2}_e2", "e", pos=pos2)
+        lonepair = VGroup(e1, e2)
+
+        if broken_bond is None:
+            broken_bond = self.remove_bond(name1, name2)
+
+        if broken_bond is not None:
+            broken_bond.clear_updaters()
+            scene.play(
+                ReplacementTransform(broken_bond, lonepair),
+                run_time=0.45,
+            )
+        else:
+
+            scene.play(FadeIn(lonepair, run_time=0.25))
+
+        return lonepair
+
+    def move_e_pair(self,scene,e1_name,e2_name,target_atom_name,scale_factor=0.72,arc_angle=PI * 0.75,side_offset=0.12,run_time=1,):
+        """
+        Animates two electrons moving separately to destined atom-
+        """
+        e1 = self.atoms[e1_name]
+        e2 = self.atoms[e2_name]
+        target = self.atoms[target_atom_name]
+
+        t_center = target.get_center()
+        t_rad = target[0].radius
+        scaled_e_rad = e1[0].radius * scale_factor
+
+        # Place the electron pair right of the atom
+        landing_x = t_center[0] + (t_rad + scaled_e_rad + 0.08)
+        dest1 = np.array([landing_x, t_center[1] + side_offset, 0.0])
+        dest2 = np.array([landing_x, t_center[1] - side_offset, 0.0])
+
+        # Distinguish arcs
+        if e1.get_center()[1] < e2.get_center()[1]:
+            e1, e2 = e2, e1
+
+        path1 = ArcBetweenPoints(e1.get_center(), dest1, angle=-abs(arc_angle))
+        path2 = ArcBetweenPoints(e2.get_center(), dest2, angle=abs(arc_angle))
+
+        def make_arc_and_scale(mob, path, start_scale=1.0):
+            def updater(m, alpha):
+                m.move_to(path.point_from_proportion(alpha))
+                target_scale = start_scale * (1.0 + (scale_factor - 1.0) * alpha)
+                m.set(width=mob_init_width[m] * target_scale)
+
+            return updater
+
+        mob_init_width = {e1: e1.width, e2: e2.width}
+
+        scene.play(
+            UpdateFromAlphaFunc(
+                e1,
+                make_arc_and_scale(e1, path1),
+                rate_func=rate_functions.ease_in_out_cubic,
+            ),
+            UpdateFromAlphaFunc(
+                e2,
+                make_arc_and_scale(e2, path2),
+                rate_func=rate_functions.ease_in_out_cubic,
+            ),
+            run_time=run_time,
+        )
+
+    def radical_e(self,scene,e1_name,target_atom_name,scale_factor=0.65,arc_angle=PI * 0.75,side_offset=0.12,run_time=1,
+    ):
+        e1 = self.atoms[e1_name]
+        target = self.atoms[target_atom_name]
+
+        t_center = target.get_center()
+        t_rad = target[0].radius
+        scaled_e_rad = e1[0].radius * scale_factor
+
+        landing_x = t_center[0] + (t_rad + scaled_e_rad + 0.08)
+        dest1 = np.array([landing_x, t_center[1], 0.0])
+
+        path1 = ArcBetweenPoints(e1.get_center(), dest1, angle=-abs(arc_angle))
+
+        def make_arc_and_scale(mob, path, start_scale=1.0):
+            def updater(m, alpha):
+                m.move_to(path.point_from_proportion(alpha))
+                target_scale = start_scale * (1.0 + (scale_factor - 1.0) * alpha)
+                m.set(width=mob_init_width[m] * target_scale)
+
+            return updater
+
+        mob_init_width = {e1: e1.width}
+
+        scene.play(
+            UpdateFromAlphaFunc(
+                e1,
+                make_arc_and_scale(e1, path1),
+                rate_func=rate_functions.ease_in_out_cubic,
+            ),
+            run_time=run_time,
+        )
+
+    def hetero(
+            self,
+            scene,
+            e1_name,
+            e2_name,
+            target_atom_name,
+            side="right",
+            scale_factor=0.72,
+            arc_angle=PI * 0.75,
+            side_offset=0.12,
+            gap=0.08,
+            run_time=1.0,
+    ):
+        """
+        electron movement for hetero fission
+        """
+        e1 = self.atoms[e1_name]
+        e2 = self.atoms[e2_name]
+        target = self.atoms[target_atom_name]
+
+        t_center = target.get_center()
+        t_rad = target[0].radius
+        scaled_e_rad = e1[0].radius * scale_factor
+        radial_dist = t_rad + scaled_e_rad + gap
+
+        side_key = side.lower().strip()
+        if side_key == "right":
+            out_dir = RIGHT
+            perp_dir = UP
+        elif side_key == "left":
+            out_dir = LEFT
+            perp_dir = UP
+        elif side_key == "up":
+            out_dir = UP
+            perp_dir = RIGHT
+        elif side_key == "down":
+            out_dir = DOWN
+            perp_dir = RIGHT
+        else:
+            raise ValueError(f"Invalid side '{side}'. Choose from 'up', 'down', 'left', or 'right'.")
+
+        anchor = t_center + out_dir * radial_dist
+        dest1 = anchor + perp_dir * side_offset
+        dest2 = anchor - perp_dir * side_offset
+
+        # Sort electrons trajectories
+        if np.dot(e1.get_center(), perp_dir) < np.dot(e2.get_center(), perp_dir):
+            e1, e2 = e2, e1
+
+        def outward_angle(start_pt, end_pt, desired_side_vec):
+            chord = end_pt - start_pt
+            cross_z = chord[0] * desired_side_vec[1] - chord[1] * desired_side_vec[0]
+            sign = 1.0 if cross_z >= 0 else -1.0
+            return sign * abs(arc_angle)
+
+        path1 = ArcBetweenPoints(e1.get_center(), dest1, angle=outward_angle(e1.get_center(), dest1, perp_dir))
+        path2 = ArcBetweenPoints(e2.get_center(), dest2, angle=outward_angle(e2.get_center(), dest2, -perp_dir))
+
+        mob_init_width = {e1: e1.width, e2: e2.width}
+
+        def make_arc_and_scale(mob, path, start_scale=1.0):
+            def updater(m, alpha):
+                m.move_to(path.point_from_proportion(alpha))
+                target_scale = start_scale * (1.0 + (scale_factor - 1.0) * alpha)
+                m.set(width=mob_init_width[m] * target_scale)
+
+            return updater
+
+        scene.play(
+            UpdateFromAlphaFunc(
+                e1,
+                make_arc_and_scale(e1, path1),
+                rate_func=rate_functions.ease_in_out_cubic,
+            ),
+            UpdateFromAlphaFunc(
+                e2,
+                make_arc_and_scale(e2, path2),
+                rate_func=rate_functions.ease_in_out_cubic,
+            ),
+            run_time=run_time,
+        )
+
+    def e_pairBond(
+            self,
+            scene,
+            e1_name,
+            e2_name,
+            atom1_name,
+            atom2_name,
+            mol2=None,
+            scale_factor=0.72,
+            arc_angle=PI * 0.65,
+            pair_spacing=0.11,
+            line_offset=0.10,
+            bond_color=GREY_B,
+            move_run_time=1.0,
+            form_run_time=0.7,
+    ):
+        resolved_a2 = atom2_name
+        if mol2 is not None and mol2 is not self:
+            key_map = {}
+            for name, atom_grp in list(mol2.atoms.items()):
+                mol2.atom_layer.remove(atom_grp)
+                new_name = name
+                counter = 2
+                while new_name in self.atoms:
+                    new_name = f"{name}_{counter}"
+                    counter += 1
+                key_map[name] = new_name
+                self.atoms[new_name] = atom_grp
+                self.atom_layer.add(atom_grp)
+
+            for k, (b_mob, b_cfg, n1, n2) in list(mol2.bonds.items()):
+                mol2.bond_layer.remove(b_mob)
+                m_n1 = key_map.get(n1, n1)
+                m_n2 = key_map.get(n2, n2)
+                self.bonds[(m_n1, m_n2)] = (b_mob, b_cfg, m_n1, m_n2)
+                self.bond_layer.add(b_mob)
+
+            scene.remove(mol2)
+            resolved_a2 = key_map.get(atom2_name, atom2_name)
+
+        e1 = self.atoms[e1_name]
+        e2 = self.atoms[e2_name]
+        a1 = self.atoms[atom1_name]
+        a2 = self.atoms[resolved_a2]
+
+        p1 = a1.get_center()
+        p2 = a2.get_center()
+        bond_mid = (p1 + p2) / 2.0
+
+        bond_vec = p2 - p1
+        bond_len = np.linalg.norm(bond_vec)
+        bond_dir = bond_vec / bond_len if bond_len > 1e-5 else RIGHT
+        perp_dir = np.array([-bond_dir[1], bond_dir[0], 0.0])
+
+        # Check existing bond order
+        existing_key = None
+        existing_record = None
+        for k in [(atom1_name, resolved_a2), (resolved_a2, atom1_name)]:
+            if k in self.bonds:
+                existing_key = k
+                existing_record = self.bonds[k]
+                break
+
+        old_order = existing_record[1].get("order", 1) if existing_record is not None else 0
+        old_color = existing_record[1].get("color", bond_color) if existing_record is not None else bond_color
+        new_order = old_order + 1
+
+
+        if new_order == 1:
+            # Single bond: centered on the internuclear axis
+            lateral_shift = np.zeros(3)
+        elif new_order == 2:
+            # Double bond: offset toward the side the electrons approach from
+            e_avg = (e1.get_center() + e2.get_center()) / 2.0
+            side_sign = 1.0 if np.dot(e_avg - bond_mid, perp_dir) >= 0 else -1.0
+            lateral_shift = perp_dir * (side_sign * line_offset)
+        else:
+            # Triple (or higher) bond: place along the outer parallel track
+            e_avg = (e1.get_center() + e2.get_center()) / 2.0
+            side_sign = 1.0 if np.dot(e_avg - bond_mid, perp_dir) >= 0 else -1.0
+            lateral_shift = perp_dir * (side_sign * line_offset * 1.4)
+
+        target_center = bond_mid + lateral_shift
+        dest1 = target_center - bond_dir * pair_spacing
+        dest2 = target_center + bond_dir * pair_spacing
+
+        # Sort electrons along `bond_dir` 
+        if np.dot(e1.get_center(), bond_dir) > np.dot(e2.get_center(), bond_dir):
+            e1, e2 = e2, e1
+            e1_name, e2_name = e2_name, e1_name
+
+        # Curve symmetrically
+        def outward_angle(start_pt, end_pt, desired_side_vec):
+            chord = end_pt - start_pt
+            cross_z = chord[0] * desired_side_vec[1] - chord[1] * desired_side_vec[0]
+            sign = 1.0 if cross_z >= 0 else -1.0
+            return sign * abs(arc_angle)
+
+        bow_dir = lateral_shift if np.linalg.norm(lateral_shift) > 1e-5 else perp_dir
+        path1 = ArcBetweenPoints(e1.get_center(), dest1, angle=outward_angle(e1.get_center(), dest1, bow_dir))
+        path2 = ArcBetweenPoints(e2.get_center(), dest2, angle=outward_angle(e2.get_center(), dest2, bow_dir))
+
+        mob_init_width = {e1: e1.width, e2: e2.width}
+
+        def make_arc_and_scale(path):
+            def updater(m, alpha):
+                m.move_to(path.point_from_proportion(alpha))
+                target_scale = 1.0 + (scale_factor - 1.0) * alpha
+                m.set(width=mob_init_width[m] * target_scale)
+
+            return updater
+
+        # electron curving
+        scene.play(
+            UpdateFromAlphaFunc(e1, make_arc_and_scale(path1), rate_func=rate_functions.ease_in_out_cubic),
+            UpdateFromAlphaFunc(e2, make_arc_and_scale(path2), rate_func=rate_functions.ease_in_out_cubic),
+            run_time=move_run_time,
+        )
+
+        # update bond orderr
+        fade_out_mobs = [e1, e2]
+        if existing_record is not None:
+            old_bond_mob = existing_record[0]
+            self.bonds.pop(existing_key)
+            self.bond_layer.remove(old_bond_mob)
+            old_bond_mob.clear_updaters()
+            fade_out_mobs.append(old_bond_mob)
+
+        new_bond = self.add_bond(atom1_name, resolved_a2, order=new_order, color=old_color)
+        new_bond.update()
+
+        scene.play(
+            FadeOut(*fade_out_mobs),
+            FadeIn(new_bond),
+            run_time=form_run_time,
+        )
+
+        #Clean up 
+        for k, m in [(e1_name, e1), (e2_name, e2)]:
+            self.atom_layer.remove(m)
+            self.atoms.pop(k, None)
+        if existing_record is not None:
+            scene.remove(existing_record[0])
+
+        return new_bond
+
+    def electron_arrow(
+            self,
+            bond_atom1,
+            bond_atom2,
+            dest_atom,
+            electrons=2,
+            color=YELLOW,
+            flip_side=False,
+            stroke_width=4.2,
+            reach_factor=1.1,
+            # Controls radial 
+            along_bond_offset=-0.1,
+    ):
+        a1 = self.atoms[bond_atom1]
+        a2 = self.atoms[bond_atom2]
+        target = self.atoms[dest_atom]
+
+        p1, p2 = a1.get_center(), a2.get_center()
+        bond_mid = (p1 + p2) / 2.0
+        target_pos = target.get_center()
+        target_radius = target[0].radius
+
+        # Unit vector pointing from bond midpoint to destination center
+        vec = target_pos - bond_mid
+        dist = np.linalg.norm(vec)
+        if dist < 1e-5:
+            return VGroup()
+        unit_vec = vec / dist
+
+        perp = np.array([-unit_vec[1], unit_vec[0], 0.0])
+        if flip_side:
+            perp = -perp
+
+        start_pt = bond_mid + perp * 0.125
+
+        end_pt = (
+                target_pos
+                + perp * (target_radius * reach_factor)
+                + unit_vec * along_bond_offset
+        )
+
+        arc_angle = (PI * 0.83) if flip_side else -(PI * 0.83)
+
+        if electrons == 2:
+            return CurvedArrow(
+                start_point=start_pt,
+                end_point=end_pt,
+                angle=arc_angle,
+                color=color,
+                stroke_width=stroke_width,
+                tip_length=0.18,
+            )
+
+        elif electrons == 1:
+            arc = ArcBetweenPoints(
+                start=start_pt,
+                end=end_pt,
+                angle=arc_angle,
+                color=color,
+                stroke_width=stroke_width,
+            )
+
+            tangent = arc.point_from_proportion(1.0) - arc.point_from_proportion(0.96)
+            tangent /= np.linalg.norm(tangent)
+
+            barb_angle = 150 * DEGREES if not flip_side else -150 * DEGREES
+            cos_a, sin_a = np.cos(barb_angle), np.sin(barb_angle)
+            barb_dir = np.array([
+                tangent[0] * cos_a - tangent[1] * sin_a,
+                tangent[0] * sin_a + tangent[1] * cos_a,
+                0.0,
+            ])
+
+            barb = Line(
+                start=end_pt,
+                end=end_pt + barb_dir * 0.22,
+                color=color,
+                stroke_width=stroke_width,
+            )
+            return VGroup(arc, barb)
+
+        else:
+            raise ValueError("electrons must be 1 (radical fishhook) or 2 (electron pair)")
+
+    def _build_curved_arrow(self,start_pt,end_pt,electrons=1,arc_angle=PI * 1.1,flip_curve=False,color=YELLOW,stroke_width=4.0,
+    ):
+        signed_angle = -abs(arc_angle) if end_pt[0] >= start_pt[0] else abs(arc_angle)
+        if flip_curve:
+            signed_angle = -signed_angle
+
+        if electrons == 2:
+            return CurvedArrow(
+                start_point=start_pt,
+                end_point=end_pt,
+                angle=signed_angle,
+                color=color,
+                stroke_width=stroke_width,
+                tip_length=0.18,
+            )
+
+        elif electrons == 1:
+            arc = ArcBetweenPoints(
+                start=start_pt,
+                end=end_pt,
+                angle=signed_angle,
+                color=color,
+                stroke_width=stroke_width,
+            )
+
+            tangent = arc.point_from_proportion(1.0) - arc.point_from_proportion(0.96)
+            norm = np.linalg.norm(tangent)
+            if norm > 1e-5:
+                tangent /= norm
+
+            barb_angle = 150 * DEGREES if signed_angle < 0 else -150 * DEGREES
+            cos_a, sin_a = np.cos(barb_angle), np.sin(barb_angle)
+            barb_dir = np.array([
+                tangent[0] * cos_a - tangent[1] * sin_a,
+                tangent[0] * sin_a + tangent[1] * cos_a,
+                0.0,
+            ])
+
+            barb = Line(
+                start=end_pt,
+                end=end_pt + barb_dir * 0.22,
+                color=color,
+                stroke_width=stroke_width,
+            )
+            return VGroup(arc, barb)
+
+        raise ValueError("electrons must be 1 (fishhook half-arrow) or 2 (full arrow)")
+
+    def draw_electron_bond_arrow(
+            self,
+            electron_name,
+            side="right",
+            electrons=1,
+            distance=0.85,
+            arc_angle=PI * 1.1,
+            y_lift=0.15,
+            flip_curve=False,
+            color=YELLOW,
+            stroke_width=4.0,
+    ):
+
+        e_mob = self.atoms[electron_name]
+        lift_vec = DOWN * y_lift if flip_curve else UP * y_lift
+        start_pt = e_mob.get_center() + lift_vec
+
+        side_lower = side.lower()
+        if side_lower == "right":
+            end_pt = start_pt + RIGHT * distance
+        elif side_lower == "left":
+            end_pt = start_pt + LEFT * distance
+        elif side_lower == "up":
+            end_pt = start_pt + UP * distance
+        elif side_lower == "down":
+            end_pt = start_pt + DOWN * distance
+        else:
+            raise ValueError("side must be 'left' or 'right'")
+
+        return self._build_curved_arrow(
+            start_pt=start_pt,
+            end_pt=end_pt,
+            electrons=electrons,
+            arc_angle=arc_angle,
+            flip_curve=flip_curve,
+            color=color,
+            stroke_width=stroke_width,
+        )
+
+    def bondCenterArrow(
+            self,
+            atom1_name,
+            atom2_name,
+            side="left",
+            electrons=1,
+            distance=1.1,
+            arc_angle=PI * 1.1,
+            y_lift=0.15,
+            flip_curve=False,
+            color=YELLOW,
+            stroke_width=4.0,
+    ):
+        """
+        Creates arrow starting at the midpoint,  curving
+        to the 'left' or 'right'
+        """
+        a1 = self.atoms[atom1_name]
+        a2 = self.atoms[atom2_name]
+        bond_mid = (a1.get_center() + a2.get_center()) / 2.0
+
+        lift_vec = DOWN * y_lift if flip_curve else UP * y_lift
+        start_pt = bond_mid + lift_vec
+
+        side_lower = side.lower()
+        if side_lower == "right":
+            end_pt = start_pt + RIGHT * distance
+        elif side_lower == "left":
+            end_pt = start_pt + LEFT * distance
+        else:
+            raise ValueError("side must be 'left' or 'right'")
+
+        return self._build_curved_arrow(
+            start_pt=start_pt,
+            end_pt=end_pt,
+            electrons=electrons,
+            arc_angle=arc_angle,
+            flip_curve=flip_curve,
+            color=color,
+            stroke_width=stroke_width,
+        )
+
+    def form_bond_radicals(
+            self,
+            scene,
+            e1_name,
+            e2_name,
+            atom1_name,
+            atom2_name,
+            target_point=None,
+            mol2=None,
+            e2_mol=None,
+            arc_height=0.45,
+            tip_offset=0.21,
+            flip_e1=False,
+            flip_e2=False,
+            color=YELLOW,
+            bond_color=GREY_B,
+            stroke_width=4.0,
+            arrow_run_time=1.5,
+            form_run_time=1.9,
+    ):
+        src_mol1 = self
+        src_mol2 = e2_mol if e2_mol is not None else (mol2 if mol2 is not None else self)
+        dest_mol2 = mol2 if mol2 is not None else self
+
+        e1 = src_mol1.atoms[e1_name]
+        e2 = src_mol2.atoms[e2_name]
+        a1 = self.atoms[atom1_name]
+        a2 = dest_mol2.atoms[atom2_name]
+
+        if target_point is None:
+            dest_pt = (a1.get_center() + a2.get_center()) / 2.0
+        else:
+            dest_pt = np.array(target_point, dtype=float)
+
+        def make_fishhook(start_pt, raw_end_pt, flip):
+            chord = raw_end_pt - start_pt
+            chord_len = np.linalg.norm(chord)
+            if chord_len < 1e-5:
+                return VGroup()
+
+            # Avoid tip collision
+            direction = chord / chord_len
+            safe_offset = min(tip_offset, chord_len * 0.4)
+            end_pt = raw_end_pt - direction * safe_offset
+
+            shortened_len = np.linalg.norm(end_pt - start_pt)
+            if shortened_len < 1e-5:
+                return VGroup()
+
+            # Convert arc_height to angle
+            # h = (L / 2) * tan(theta / 4)  =>  theta = 4 * arctan(2h / L)
+            theta = 4.0 * np.arctan2(2.0 * abs(arc_height), shortened_len)
+            theta = np.clip(theta, 0.15, PI * 1.45)
+
+            signed_angle = -theta if end_pt[0] >= start_pt[0] else theta
+            if flip:
+                signed_angle = -signed_angle
+
+            arc = ArcBetweenPoints(
+                start=start_pt,
+                end=end_pt,
+                angle=signed_angle,
+                color=color,
+                stroke_width=stroke_width,
+            )
+
+            tangent = arc.point_from_proportion(1.0) - arc.point_from_proportion(0.96)
+            norm = np.linalg.norm(tangent)
+            if norm > 1e-5:
+                tangent /= norm
+
+            barb_angle = 150 * DEGREES if signed_angle < 0 else -150 * DEGREES
+            cos_a, sin_a = np.cos(barb_angle), np.sin(barb_angle)
+            barb_dir = np.array([
+                tangent[0] * cos_a - tangent[1] * sin_a,
+                tangent[0] * sin_a + tangent[1] * cos_a,
+                0.0,
+            ])
+
+            barb = Line(
+                start=end_pt,
+                end=end_pt + barb_dir * 0.22,
+                color=color,
+                stroke_width=stroke_width,
+            )
+            return VGroup(arc, barb)
+
+        arrow1 = make_fishhook(e1.get_center(), dest_pt, flip_e1)
+        arrow2 = make_fishhook(e2.get_center(), dest_pt, flip_e2)
+
+        # Animate the arrows curving towards target
+        scene.play(
+            Create(arrow1),
+            Create(arrow2),
+            run_time=arrow_run_time,
+        )
+
+        # Merge `mol2` into `self`
+        if dest_mol2 is not self:
+            for name, atom_grp in list(dest_mol2.atoms.items()):
+                if name != e2_name:
+                    dest_mol2.atom_layer.remove(atom_grp)
+                    self.atoms[name] = atom_grp
+                    self.atom_layer.add(atom_grp)
+            for key, (b_mob, b_cfg, n1, n2) in list(dest_mol2.bonds.items()):
+                dest_mol2.bond_layer.remove(b_mob)
+                self.bonds[key] = (b_mob, b_cfg, n1, n2)
+                self.bond_layer.add(b_mob)
+            scene.remove(dest_mol2)
+
+        new_bond = self.add_bond(atom1_name, atom2_name, order=1, color=bond_color)
+        new_bond.suspend_updating()
+        new_bond.update()
+
+        reacting_group = VGroup(e1, e2, arrow1, arrow2)
+        scene.play(
+            ReplacementTransform(reacting_group, new_bond),
+            run_time=form_run_time,
+        )
+
+        # Clean up 
+        src_mol1.atom_layer.remove(e1)
+        src_mol1.atoms.pop(e1_name, None)
+        src_mol2.atom_layer.remove(e2)
+        src_mol2.atoms.pop(e2_name, None)
+
+        new_bond.resume_updating()
+        return new_bond
+
+    def form_bridge(
+            self,
+            scene,
+            e_pair_name,
+            atom1_name,
+            mol2,
+            bond_atom1,
+            bond_atom2,
+            arc_height_1=0.45,
+            arc_height_2=0.45,
+            arrow1_start_offset=-0.08,
+            arrow1_tip_offset=0.22,
+            arrow2_start_offset=0.17,
+            arrow2_tip_offset=0.358,
+            bond_spread=0.26,
+            flip_arrow1=False,
+            flip_arrow2=True,
+            color=YELLOW,
+            bond_color=GREY_B,
+            stroke_width=4.0,
+            arrow_run_time=1.6,
+            fade_out_time=0.8,
+            fade_in_time=0.8,
+    ):
+
+        if isinstance(e_pair_name, (tuple, list)):
+            electron_keys = list(e_pair_name)
+        else:
+            electron_keys = [e_pair_name]
+
+        electron_mobs = [self.atoms[k] for k in electron_keys]
+        e_pt = self.atoms[electron_keys[0]].get_center()
+
+        a1 = self.atoms[atom1_name]
+        b_a1 = mol2.atoms[bond_atom1]
+        b_a2 = mol2.atoms[bond_atom2]
+
+        a1_pt = a1.get_center()
+        bond_mid = (b_a1.get_center() + b_a2.get_center()) / 2.0
+
+        bond_vec = b_a2.get_center() - b_a1.get_center()
+        bond_len = np.linalg.norm(bond_vec)
+        bond_dir = bond_vec / bond_len if bond_len > 1e-5 else RIGHT
+
+        side_sign = 1.0 if np.dot(e_pt - bond_mid, bond_dir) >= 0 else -1.0
+        arrow1_bond_pt = bond_mid + bond_dir * (side_sign * bond_spread)
+        arrow2_bond_pt = bond_mid - bond_dir * (side_sign * bond_spread)
+
+        def make_full_arrow(raw_start_pt, raw_end_pt, arc_height, flip, start_offset, tip_offset):
+            chord = raw_end_pt - raw_start_pt
+            chord_len = np.linalg.norm(chord)
+            if chord_len < 1e-5:
+                return VGroup()
+
+            direction = chord / chord_len
+            safe_start = min(start_offset, chord_len * 0.40)
+            safe_tip = min(tip_offset, chord_len * 0.48)
+
+            start_pt = raw_start_pt + direction * safe_start
+            end_pt = raw_end_pt - direction * safe_tip
+
+            shortened_len = np.linalg.norm(end_pt - start_pt)
+            if shortened_len < 1e-5:
+                return VGroup()
+
+            theta = 3.7 * np.arctan2(2.0 * abs(arc_height), shortened_len)
+            theta = np.clip(theta, 0.2, PI * 1.45)
+
+            signed_angle = -theta if end_pt[0] >= start_pt[0] else theta
+            if flip:
+                signed_angle = -signed_angle
+
+            return CurvedArrow(
+                start_point=start_pt,
+                end_point=end_pt,
+                angle=signed_angle,
+                color=color,
+                stroke_width=stroke_width,
+                tip_length=0.18,
+            )
+
+        arrow1 = make_full_arrow(
+            e_pt,
+            arrow1_bond_pt,
+            arc_height_1,
+            flip_arrow1,
+            start_offset=arrow1_start_offset,
+            tip_offset=arrow1_tip_offset,
+        )
+
+        arrow2 = make_full_arrow(
+            arrow2_bond_pt,
+            a1_pt,
+            arc_height_2,
+            flip_arrow2,
+            start_offset=arrow2_start_offset,
+            tip_offset=arrow2_tip_offset,
+        )
+
+        # draw curved arrows
+        scene.play(
+            Create(arrow1),
+            Create(arrow2),
+            run_time=arrow_run_time,
+        )
+
+        #detach the target
+        bond_record = None
+        for k in [(bond_atom1, bond_atom2), (bond_atom2, bond_atom1)]:
+            if k in mol2.bonds:
+                bond_record = mol2.bonds.pop(k)
+                break
+
+        if bond_record is None:
+            raise KeyError(f"No bond found between '{bond_atom1}' and '{bond_atom2}' in mol2.")
+
+        old_bond_mob, old_bond_cfg, orig_n1, orig_n2 = bond_record
+        mol2.bond_layer.remove(old_bond_mob)
+        old_bond_mob.clear_updaters()
+        old_order = old_bond_cfg.get("order", 2)
+        old_color = old_bond_cfg.get("color", bond_color)
+
+        # merge mol2 into `self` 
+        key_map = {}
+        if mol2 is not self:
+            for name, atom_grp in list(mol2.atoms.items()):
+                mol2.atom_layer.remove(atom_grp)
+                new_name = name
+                counter = 2
+                while new_name in self.atoms:
+                    new_name = f"{name}_{counter}"
+                    counter += 1
+                key_map[name] = new_name
+                self.atoms[new_name] = atom_grp
+                self.atom_layer.add(atom_grp)
+
+            for k, (b_mob, b_cfg, n1, n2) in list(mol2.bonds.items()):
+                mol2.bond_layer.remove(b_mob)
+                m_n1 = key_map.get(n1, n1)
+                m_n2 = key_map.get(n2, n2)
+                self.bonds[(m_n1, m_n2)] = (b_mob, b_cfg, m_n1, m_n2)
+                self.bond_layer.add(b_mob)
+
+            scene.remove(mol2)
+
+        resolved_b1 = key_map.get(bond_atom1, bond_atom1)
+        resolved_b2 = key_map.get(bond_atom2, bond_atom2)
+
+        # 4. Fade out 
+        scene.play(
+            FadeOut(*electron_mobs, arrow1, arrow2, old_bond_mob),
+            run_time=fade_out_time,
+        )
+
+        # Clean up
+        for k, m in zip(electron_keys, electron_mobs):
+            self.atom_layer.remove(m)
+            self.atoms.pop(k, None)
+        scene.remove(old_bond_mob)
+
+        # 5. Create new bonds
+        new_bonds = []
+        if old_order > 1:
+            reduced_bond = self.add_bond(resolved_b1, resolved_b2, order=old_order - 1, color=old_color)
+            new_bonds.append(reduced_bond)
+
+        bridge_bond_1 = self.add_bond(atom1_name, resolved_b1, order=1, color=bond_color)
+        bridge_bond_2 = self.add_bond(atom1_name, resolved_b2, order=1, color=bond_color)
+        new_bonds.extend([bridge_bond_1, bridge_bond_2])
+
+        for b in new_bonds:
+            b.update()
+
+        scene.play(
+            *[FadeIn(b) for b in new_bonds],
+            run_time=fade_in_time,
+        )
+
+        return bridge_bond_1, bridge_bond_2
+
+    def rotate(
+            self,
+            scene,
+            pivot_atom_name,
+            target_atom_name,
+            angle_deg,
+            extra_atoms=(),
+            rotate_self=False,
+            keep_electrons_upright=True,
+            run_time=1.0,
+            rate_func=rate_functions.smooth,
+    ):
+        pivot_pt = self.atoms[pivot_atom_name].get_center().copy()
+
+        visited = {pivot_atom_name, target_atom_name}
+        stack = [target_atom_name]
+        substituent_names = {target_atom_name}
+
+        adj = {name: [] for name in self.atoms}
+        for _, _, n1, n2 in self.bonds.values():
+            if n1 in adj and n2 in adj:
+                adj[n1].append(n2)
+                adj[n2].append(n1)
+
+        while stack:
+            curr = stack.pop()
+            for neighbor in adj.get(curr, []):
+                if neighbor not in visited:
+                    visited.add(neighbor)
+                    substituent_names.add(neighbor)
+                    stack.append(neighbor)
+
+        bonded_names = {n for _, _, n1, n2 in self.bonds.values() for n in (n1, n2)}
+        stationary_bonded = [
+            r for r in self.atoms if r in bonded_names and r not in substituent_names
+        ]
+
+        electron_names = set()
+        for n in self.atoms:
+            if n not in bonded_names and n not in visited:
+                pos = self.atoms[n].get_center()
+                d_sub = min(np.linalg.norm(pos - self.atoms[s].get_center()) for s in substituent_names)
+                d_rest = (
+                    min(np.linalg.norm(pos - self.atoms[r].get_center()) for r in stationary_bonded)
+                    if stationary_bonded
+                    else float("inf")
+                )
+                if d_sub < d_rest:
+                    electron_names.add(n)
+
+        for extra in extra_atoms:
+            if extra in self.atoms:
+                if extra in bonded_names:
+                    substituent_names.add(extra)
+                else:
+                    electron_names.add(extra)
+
+        # Match each electron to nearest bonded atom
+        electron_host = {}
+        for e_name in electron_names:
+            e_pos = self.atoms[e_name].get_center()
+            electron_host[e_name] = min(
+                substituent_names,
+                key=lambda s: np.linalg.norm(e_pos - self.atoms[s].get_center()),
+            )
+
+        all_moving = substituent_names | electron_names
+        rotating_group = VGroup(*[self.atoms[n] for n in all_moving if n in self.atoms])
+        angle_rad = angle_deg * DEGREES
+
+        if rotate_self:
+            scene.play(
+                Rotate(rotating_group, angle=angle_rad, about_point=pivot_pt),
+                run_time=run_time,
+                rate_func=rate_func,
+            )
+            return
+
+        init_centers = {
+            n: self.atoms[n].get_center().copy()
+            for n in all_moving
+            if n in self.atoms
+        }
+
+        anims = []
+        for name in all_moving:
+            if name not in self.atoms:
+                continue
+            mob = self.atoms[name]
+
+            if keep_electrons_upright and name in electron_host:
+                host_name = electron_host[name]
+                host_start_off = init_centers[host_name] - pivot_pt
+                e_start_pos = init_centers[name]
+
+                def make_electron_updater(h_off, e_pos):
+                    def updater(m, alpha):
+                        host_delta = rotate_vector(h_off, angle_rad * alpha) - h_off
+                        m.move_to(e_pos + host_delta)
+
+                    return updater
+
+                anims.append(UpdateFromAlphaFunc(mob, make_electron_updater(host_start_off, e_start_pos)))
+            else:
+                start_off = init_centers[name] - pivot_pt
+
+                def make_atom_updater(off):
+                    def updater(m, alpha):
+                        m.move_to(pivot_pt + rotate_vector(off, angle_rad * alpha))
+
+                    return updater
+
+                anims.append(UpdateFromAlphaFunc(mob, make_atom_updater(start_off)))
+
+        scene.play(*anims, run_time=run_time, rate_func=rate_func)
