@@ -1,0 +1,294 @@
+from manim import *
+import numpy as np
+from functions import *
+
+class formBridge(Scene):
+    def construct(self):
+        grid = NumberPlane(
+            x_range=[-7, 7, 1],
+            y_range=[-4, 4, 1],
+            background_line_style={
+                "stroke_color": TEAL,
+                "stroke_width": 1,
+                "stroke_opacity": 0.35,
+            },
+            axis_config={
+                "stroke_color": TEAL,
+                "stroke_width": 1,
+                "include_numbers": False,
+                "stroke_opacity": 0.35,
+                "font_size": 20,
+            },
+        )
+        self.add(grid)
+
+        Br2=Molecule()
+        Br2.add_atom("Br1","Br",pos=[0,0,0])
+        Br2.add_atom("Br2","Br",pos=[0,-1.25,0])
+        Br2.add_bond("Br1", "Br2", order=1, color=BLUE)
+        Br2.add_atom("ve1","ve",pos=[0.135,0.52,0])
+        Br2.add_atom("ve2", "ve", pos=[-0.135, 0.52, 0])
+        Br2.add_atom("ve3", "ve", pos=[-0.52, 0.135, 0])
+        Br2.add_atom("ve4", "ve", pos=[-0.52, -0.135, 0])
+        Br2.add_atom("ve5", "ve", pos=[0.52, 0.135, 0])
+        Br2.add_atom("ve6", "ve", pos=[0.52, -0.135, 0])
+        Br2.add_atom("ve11", "ve", pos=[0.135, -1.77, 0])
+        Br2.add_atom("ve12", "ve", pos=[-0.135, -1.77, 0])
+        Br2.add_atom("ve13", "ve", pos=[-0.52, -1.115, 0])
+        Br2.add_atom("ve14", "ve", pos=[-0.52, -1.385, 0])
+        Br2.add_atom("ve15", "ve", pos=[0.52, -1.115, 0])
+        Br2.add_atom("ve16", "ve", pos=[0.52, -1.385, 0])
+
+
+        Br2.shift(DOWN*1).shift(RIGHT*8.5)
+
+        C2H4=Molecule()
+        C2H4.add_atom("C1","C",pos=[0,0,0])
+        C2H4.add_atom("C2","C",pos=[1.5,0,0])
+        C2H4.add_atom("H1","H",pos=[-0.65,0.6,0])
+        C2H4.add_atom("H2","H",pos=[-0.65,-0.6,0])
+        C2H4.add_atom("H3", "H", pos=[2.15, 0.6, 0])
+        C2H4.add_atom("H4", "H", pos=[2.15, -0.6, 0])
+        C2H4.add_bond("C1", "C2", order=2)
+        C2H4.add_bond("C1", "H1", order=1)
+        C2H4.add_bond("C1", "H2", order=1)
+        C2H4.add_bond("C2", "H3", order=1)
+        C2H4.add_bond("C2", "H4", order=1)
+        C2H4.shift(LEFT*0.85).shift(UP*0.5)
+
+
+        self.play(FadeIn(C2H4))
+        self.wait(0.7)
+        self.play(Br2.animate.shift(LEFT*8.5))
+        #self.play(Create(a))
+
+        self.wait(1.8)
+
+        Br2.form_bridge(
+            self,
+            e_pair_name=("ve1","ve2"),
+            atom1_name="Br1",
+            mol2=C2H4,
+            bond_atom1="C1",
+            bond_atom2="C2",
+            arc_height_1=0.38,
+            arc_height_2=0.37,
+            flip_arrow1=True,
+            flip_arrow2=True,
+        )
+        self.wait(2)
+        stub=Br2.snap_bond(self,"Br1","Br2",extra_side1=("ve1","ve2","ve3","ve4","ve5","ve6"),extra_side2=("ve11","ve12","ve13","ve14","ve15","ve16"))
+        self.wait(1.6)
+        Br2.e_pair(self,"Br1","Br2",broken_bond=stub)
+        self.wait(1)
+        Br2.hetero(self,"Br1_Br2_e1","Br1_Br2_e2","Br2",side="up",scale_factor=0.63)
+
+        target_point = [0,2,0]
+
+        # Positive angles arc counter-clockwise; negative angles arc clockwise
+        #self.play(
+         #   group.animate(path_arc=90 * DEGREES).move_to(target_point),
+          #  run_time=2,
+        #)
+
+class secondPart(Scene):
+    def construct(self):
+        grid = NumberPlane(
+            x_range=[-7, 7, 1],
+            y_range=[-4, 4, 1],
+            background_line_style={
+                "stroke_color": TEAL,
+                "stroke_width": 1,
+                "stroke_opacity": 0.35,
+            },
+            axis_config={
+                "stroke_color": TEAL,
+                "stroke_width": 1,
+                "include_numbers": False,
+                "stroke_opacity": 0.35,
+                "font_size": 20,
+            },
+        )
+        self.add(grid)
+
+        C2H4 = Molecule()
+        C2H4.add_atom("C1","C", pos=[-0.85, 0.5, 0])
+        C2H4.add_atom("C2", "C", pos=[0.65, 0.5, 0])
+        C2H4.add_atom("H1", "H", pos=[-1.5, 1.1, 0])
+        C2H4.add_atom("H2", "H", pos=[-1.5, -0.1, 0])
+        C2H4.add_atom("H3", "H", pos=[1.3, 1.1, 0])
+        C2H4.add_atom("H4", "H", pos=[1.3, -0.1, 0])
+        C2H4.add_atom("Br1", "Br", pos=[0, -1, 0])
+        C2H4.add_atom("ve3", "ve", pos=[-0.52, 0.135-1, 0])
+        C2H4.add_atom("ve4", "ve", pos=[-0.52, -0.135-1, 0])
+        C2H4.add_atom("ve5", "ve", pos=[0.52, 0.135-1, 0])
+        C2H4.add_atom("ve6", "ve", pos=[0.52, -0.135-1, 0])
+        C2H4.add_bond("C1", "C2", order=1)
+        C2H4.add_bond("C1", "H1", order=1)
+        C2H4.add_bond("C1", "H2", order=1)
+        C2H4.add_bond("C2", "H3", order=1)
+        C2H4.add_bond("C2", "H4", order=1)
+        C2H4.add_bond("Br1", "C1", order=1)
+        C2H4.add_bond("Br1", "C2", order=1)
+        C2H4.shift(UP*0.34)
+
+
+        Br=Molecule()
+        Br.add_atom("Br2", "Br", pos=[0, -1.25, 0])
+        Br.add_atom("ve11", "ve", pos=[0.135, -1.77, 0])
+        Br.add_atom("ve12", "ve", pos=[-0.135, -1.77, 0])
+        Br.add_atom("ve13", "ve", pos=[-0.52, -1.115, 0])
+        Br.add_atom("ve14", "ve", pos=[-0.52, -1.385, 0])
+        Br.add_atom("ve15", "ve", pos=[0.52, -1.115, 0])
+        Br.add_atom("ve16", "ve", pos=[0.52, -1.385, 0])
+        Br.add_atom("ve17","ve",pos=[0.135, -0.73, 0])
+        Br.add_atom("ve18", "ve", pos=[-0.135, -0.73, 0])
+        Br.shift(DOWN *1.34)
+
+        self.play(FadeIn(C2H4))
+        self.wait(0.5)
+        self.play(FadeIn(Br))
+
+        target_point = [0.35, 1.34, 0]
+        # Positive angles arc counter-clockwise; negative angles arc clockwise
+        self.wait(0.6)
+        self.play(C2H4.animate.shift(DOWN*1),
+        Br.animate(path_arc=160 * DEGREES).move_to(target_point),
+        run_time=2,
+        )
+        self.wait(1)
+        Br.e_pair(
+            self,
+            e1_name="ve11",
+            e2_name="ve12",
+            atom1_name="Br2",
+            atom2_name="C2",
+            mol2=C2H4
+        )
+        self.wait(0.4)
+        Br.rotate(
+            self,
+            pivot_atom_name="C2",
+            target_atom_name="Br2",
+            extra_atoms=("ve11","ve12","ve13","ve14","ve15","ve16"),
+            angle_deg=-11.3099,
+
+        )
+        self.wait(0.8)
+
+        stub = Br.snap_bond(self, "C2", "Br1",playSound=False,pull_dist=0,recoil_dist=0)
+        self.wait(0.8)
+        Br.e_pair(self, "C2", "Br1", broken_bond=stub,gap_ratio=0.45,min_clearance=0.07)
+        self.wait(1)
+        Br.hetero(self, "C2_Br1_e1", "C2_Br1_e2", "Br1", side="down", scale_factor=0.63)
+        self.wait(0.7)
+
+        Br.rotate(
+            self,
+            pivot_atom_name="C1",
+            target_atom_name="Br1",
+            extra_atoms=("ve3", "ve4", "ve5", "ve6", "ve5", "ve6","C2_Br1_e1", "C2_Br1_e2"),
+            angle_deg=-29.539,
+
+        )
+        self.play(FadeOut(Br))
+
+
+class thirdPart(Scene):
+    def construct(self):
+        grid = NumberPlane(
+            x_range=[-7, 7, 1],
+            y_range=[-4, 4, 1],
+            background_line_style={
+                "stroke_color": TEAL,
+                "stroke_width": 1,
+                "stroke_opacity": 0.35,
+            },
+            axis_config={
+                "stroke_color": TEAL,
+                "stroke_width": 1,
+                "include_numbers": False,
+                "stroke_opacity": 0.35,
+                "font_size": 20,
+            },
+        )
+        self.add(grid)
+
+        C2H4 = Molecule()
+        C2H4.add_atom("C1","C", pos=[-0.85, 0.5, 0])
+        C2H4.add_atom("C2", "C", pos=[0.65, 0.5, 0])
+        C2H4.add_atom("H1", "H", pos=[-1.5, 1.1, 0])
+        C2H4.add_atom("H2", "H", pos=[-1.5, -0.1, 0])
+        C2H4.add_atom("H3", "H", pos=[1.3, 1.1, 0])
+        C2H4.add_atom("H4", "H", pos=[1.3, -0.1, 0])
+        C2H4.add_atom("Br1", "Br", pos=[0, -1, 0])
+        C2H4.add_atom("ve3", "ve", pos=[-0.52, 0.135-1, 0])
+        C2H4.add_atom("ve4", "ve", pos=[-0.52, -0.135-1, 0])
+        C2H4.add_atom("ve5", "ve", pos=[0.52, 0.135-1, 0])
+        C2H4.add_atom("ve6", "ve", pos=[0.52, -0.135-1, 0])
+        C2H4.add_bond("C1", "C2", order=1)
+        C2H4.add_bond("C1", "H1", order=1)
+        C2H4.add_bond("C1", "H2", order=1)
+        C2H4.add_bond("C2", "H3", order=1)
+        C2H4.add_bond("C2", "H4", order=1)
+        C2H4.add_bond("Br1", "C1", order=1)
+        C2H4.add_bond("Br1", "C2", order=1)
+        C2H4.shift(UP*0.34)
+
+
+        Br=Molecule()
+        Br.add_atom("Br2", "Br", pos=[0, -1.25, 0])
+        Br.add_atom("ve11", "ve", pos=[0.135, -1.77, 0])
+        Br.add_atom("ve12", "ve", pos=[-0.135, -1.77, 0])
+        Br.add_atom("ve13", "ve", pos=[-0.52, -1.115, 0])
+        Br.add_atom("ve14", "ve", pos=[-0.52, -1.385, 0])
+        Br.add_atom("ve15", "ve", pos=[0.52, -1.115, 0])
+        Br.add_atom("ve16", "ve", pos=[0.52, -1.385, 0])
+        Br.add_atom("ve17","ve",pos=[0.135, -0.73, 0])
+        Br.add_atom("ve18", "ve", pos=[-0.135, -0.73, 0])
+        Br.shift(DOWN *1.34)
+
+        self.play(FadeIn(C2H4),FadeIn(Br))
+
+        target_point = [-0.55, 1.34, 0]
+        # Positive angles arc counter-clockwise; negative angles arc clockwise
+        self.wait(1)
+        self.play(C2H4.animate.shift(DOWN*1),
+        Br.animate(path_arc=-160 * DEGREES).move_to(target_point),
+        run_time=2,
+        )
+        self.wait(0.8)
+        Br.e_pair(
+            self,
+            e1_name="ve11",
+            e2_name="ve12",
+            atom1_name="Br2",
+            atom2_name="C1",
+            mol2=C2H4
+        )
+        self.wait(0.8)
+        Br.rotate(
+            self,
+            pivot_atom_name="C1",
+            target_atom_name="Br2",
+            extra_atoms=("ve11","ve12","ve13","ve14","ve15","ve16"),
+            angle_deg=11.3099,
+
+        )
+        self.wait(0.9)
+
+        stub = Br.snap_bond(self, "C1", "Br1",playSound=False,pull_dist=0,recoil_dist=0)
+        self.wait(0.8)
+        Br.e_pair(self, "C1", "Br1", broken_bond=stub,gap_ratio=0.45,min_clearance=0.07)
+        self.wait(0.9)
+        Br.hetero(self, "C1_Br1_e1", "C1_Br1_e2", "Br1", side="down", scale_factor=0.63)
+        self.wait(0.8)
+
+        Br.rotate(
+            self,
+            pivot_atom_name="C2",
+            target_atom_name="Br1",
+            extra_atoms=("ve3", "ve4", "ve5", "ve6", "ve5", "ve6","C2_Br1_e1", "C2_Br1_e2"),
+            angle_deg=23.429,
+
+        )
